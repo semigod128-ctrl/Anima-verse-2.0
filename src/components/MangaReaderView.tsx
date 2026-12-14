@@ -19,6 +19,9 @@ import {
   RotateCcw,
   SlidersHorizontal,
   X,
+  Eye,
+  EyeOff,
+  Keyboard,
 } from 'lucide-react';
 import type {
   AnimeMedia,
@@ -54,6 +57,34 @@ interface MangaPageData {
 
 const READER_PREFS_KEY = 'animeverse_manga_reader_prefs_v1';
 const BOOKMARKS_KEY = 'animeverse_manga_bookmarks_v1';
+const PAGE_PROGRESS_KEY = 'animeverse_manga_page_progress_v1';
+
+function loadSavedPage(mediaId: number, chapter: number): number {
+  try {
+    const raw = localStorage.getItem(PAGE_PROGRESS_KEY);
+    if (!raw) return 1;
+    const map = JSON.parse(raw) as Record<string, number>;
+    const saved = map[`${mediaId}_${chapter}`];
+    return typeof saved === 'number' && saved >= 1 ? saved : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function savePageProgress(mediaId: number, chapter: number, page: number): void {
+  try {
+    const raw = localStorage.getItem(PAGE_PROGRESS_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    map[`${mediaId}_${chapter}`] = page;
+    const keys = Object.keys(map);
+    if (keys.length > 150) {
+      delete map[keys[0]];
+    }
+    localStorage.setItem(PAGE_PROGRESS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const DEFAULT_READER_PREFS: MangaReaderPrefs = {
   mode: 'single',
@@ -620,9 +651,11 @@ export const MangaReaderView: React.FC<MangaReaderViewProps> = ({
   const initialChapter = Math.min(totalChapters, Math.max(1, (trackedEntry?.progress || 0) + 1));
 
   const [chapter, setChapter] = useState(initialChapter);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(() => loadSavedPage(media.id, initialChapter));
   const [prefs, setPrefs] = useState<MangaReaderPrefs>(loadMangaReaderPrefs);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [customPageUrls, setCustomPageUrls] = useState<string[]>([]);
   const [remoteDirUrl, setRemoteDirUrl] = useState(
@@ -641,6 +674,10 @@ export const MangaReaderView: React.FC<MangaReaderViewProps> = ({
   useEffect(() => {
     saveMangaReaderPrefs(prefs);
   }, [prefs]);
+
+  useEffect(() => {
+    savePageProgress(media.id, chapter, currentPage);
+  }, [media.id, chapter, currentPage]);
 
   useEffect(() => {
     setBookmarks(loadBookmarks(media.id));
@@ -724,40 +761,82 @@ export const MangaReaderView: React.FC<MangaReaderViewProps> = ({
     }
   }, []);
 
-  // Keyboard navigation respecting RTL / LTR direction
+  const handleSelectChapter = useCallback(
+    (nextChapter: number) => {
+      const clamped = Math.max(1, Math.min(totalChapters, nextChapter));
+      setChapter(clamped);
+      setCurrentPage(loadSavedPage(media.id, clamped));
+      setCustomPageUrls([]);
+      if (privateMediaBaseUrl) {
+        setRemoteDirUrl(`${privateMediaBaseUrl}/${media.id}/ch-${clamped}`);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [totalChapters, media.id, privateMediaBaseUrl],
+  );
+
+  // Power-user keyboard navigation respecting RTL / LTR direction
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
         return;
       }
-      if (e.key === 'ArrowRight') {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+      if (e.key === 'ArrowRight' || key === 'd') {
         e.preventDefault();
         if (prefs.direction === 'rtl') goToPrevPage();
         else goToNextPage();
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' || key === 'a') {
         e.preventDefault();
         if (prefs.direction === 'rtl') goToNextPage();
         else goToPrevPage();
-      } else if (e.key.toLowerCase() === 'f') {
+      } else if (key === 'j' || (e.key === ' ' && !e.shiftKey && prefs.mode !== 'vertical')) {
         e.preventDefault();
-        toggleFullscreen();
+        goToNextPage();
+      } else if (key === 'k' || (e.key === ' ' && e.shiftKey && prefs.mode !== 'vertical')) {
+        e.preventDefault();
+        goToPrevPage();
+      } else if (e.key === ']' && chapter < totalChapters) {
+        e.preventDefault();
+        handleSelectChapter(chapter + 1);
+      } else if (e.key === '[' && chapter > 1) {
+        e.preventDefault();
+        handleSelectChapter(chapter - 1);
+      } else if (key === 'r') {
+        e.preventDefault();
+        setPrefs((p) => ({ ...p, direction: p.direction === 'rtl' ? 'ltr' : 'rtl' }));
+      } else if (key === 'z') {
+        e.preventDefault();
+        setZenMode((prev) => !prev);
+        setSettingsOpen(false);
+      } else if (key === 'f') {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        if (shortcutsOpen) setShortcutsOpen(false);
+        else if (zenMode) setZenMode(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [prefs.direction, goToNextPage, goToPrevPage, toggleFullscreen]);
-
-  const handleSelectChapter = (nextChapter: number) => {
-    const clamped = Math.max(1, Math.min(totalChapters, nextChapter));
-    setChapter(clamped);
-    setCurrentPage(1);
-    setCustomPageUrls([]);
-    if (privateMediaBaseUrl) {
-      setRemoteDirUrl(`${privateMediaBaseUrl}/${media.id}/ch-${clamped}`);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, [
+    prefs.direction,
+    prefs.mode,
+    chapter,
+    totalChapters,
+    zenMode,
+    shortcutsOpen,
+    goToNextPage,
+    goToPrevPage,
+    handleSelectChapter,
+    toggleFullscreen,
+  ]);
 
   const handleUploadLocalPages = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []).sort((a, b) =>
@@ -895,156 +974,200 @@ export const MangaReaderView: React.FC<MangaReaderViewProps> = ({
       ref={readerContainerRef}
       className={`min-h-[calc(100vh-4rem)] flex flex-col transition-colors duration-150 ${PAPER_STYLES[prefs.paper].shell}`}
     >
-      {/* Top Reader Control Bar */}
-      <div className="sticky top-16 z-30 border-b border-slate-200/20 bg-slate-950/90 text-slate-100 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Left: Back + Title + Chapter Picker */}
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onBack}
-              className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors shrink-0"
-              aria-label="Exit Manga Reader"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
+      {/* Zen Mode Floating Exit Control */}
+      {zenMode && (
+        <div className="fixed top-20 right-4 z-40 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setZenMode(false)}
+            className="px-3 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 text-slate-100 border border-slate-700 text-xs font-medium shadow-lg backdrop-blur-md inline-flex items-center gap-1.5"
+            title="Exit Zen Mode (Z or Esc)"
+          >
+            <Eye className="w-3.5 h-3.5 text-blue-400" />
+            <span>Exit Zen (Z)</span>
+          </button>
+        </div>
+      )}
 
-            <div className="min-w-0">
+      {/* Top Reader Control Bar */}
+      {!zenMode && (
+        <div className="sticky top-16 z-30 border-b border-slate-200/20 bg-slate-950/90 text-slate-100 backdrop-blur-md">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            {/* Left: Back + Title + Chapter Picker */}
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => onOpenDetail(media)}
-                className="text-sm sm:text-base font-bold font-display text-white hover:text-blue-400 truncate block max-w-[200px] sm:max-w-xs text-left"
+                onClick={onBack}
+                className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors shrink-0"
+                aria-label="Exit Manga Reader"
               >
-                {displayTitle}
+                <ArrowLeft className="w-4 h-4" />
               </button>
-              <p className="text-xs text-slate-400 font-mono-nums">
-                Chapter {chapter} of {totalChapters} · Page {currentPage}/{totalPages}
-              </p>
+
+              <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenDetail(media)}
+                  className="text-sm sm:text-base font-bold font-display text-white hover:text-blue-400 truncate block max-w-[200px] sm:max-w-xs text-left"
+                >
+                  {displayTitle}
+                </button>
+                <p className="text-xs text-slate-400 font-mono-nums">
+                  Chapter {chapter} of {totalChapters} · Page {currentPage}/{totalPages}
+                </p>
+              </div>
+            </div>
+
+            {/* Center: Chapter Switcher */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={chapter <= 1}
+                onClick={() => handleSelectChapter(chapter - 1)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium inline-flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Prev Ch</span>
+              </button>
+
+              <select
+                aria-label="Select chapter"
+                value={chapter}
+                onChange={(e) => handleSelectChapter(Number(e.target.value))}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono-nums text-white focus:outline-none focus:border-blue-500"
+              >
+                {Array.from({ length: Math.min(totalChapters, 200) }, (_, i) => i + 1).map((ch) => (
+                  <option key={ch} value={ch}>
+                    Ch. {ch}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                disabled={chapter >= totalChapters}
+                onClick={() => handleSelectChapter(chapter + 1)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium inline-flex items-center gap-1"
+              >
+                <span className="hidden sm:inline">Next Ch</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Right: Reader Actions */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setPrefs((p) => ({ ...p, language: p.language === 'EN' ? 'HI' : 'EN' }))
+                }
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
+                title="Switch chapter translation language"
+              >
+                <Globe className="w-3.5 h-3.5 text-blue-400" />
+                <span>{prefs.language === 'HI' ? 'हिन्दी' : 'English'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleBookmark}
+                aria-label="Bookmark current page"
+                className={`p-2 rounded-lg transition-colors ${
+                  isCurrentBookmarked
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                }`}
+                title={isCurrentBookmarked ? 'Remove bookmark' : 'Bookmark page'}
+              >
+                <Bookmark className={`w-4 h-4 ${isCurrentBookmarked ? 'fill-current' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadOfflineChapter}
+                className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                title="Download chapter for offline reading"
+                aria-label="Download chapter for offline reading"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleMarkRead}
+                disabled={markingRead}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  alreadyMarked
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-blue-600 hover:bg-blue-500 text-white'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{alreadyMarked ? `Ch.${chapter} Read` : `Mark Ch.${chapter} Read`}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setZenMode(true);
+                  setSettingsOpen(false);
+                }}
+                className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                aria-label="Enter Zen reading mode"
+                title="Zen Mode (Z)"
+              >
+                <EyeOff className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen((prev) => !prev)}
+                className={`hidden sm:inline-flex p-2 rounded-lg transition-colors ${
+                  shortcutsOpen
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                }`}
+                aria-label="Keyboard shortcuts"
+                title="Keyboard Shortcuts (?)"
+              >
+                <Keyboard className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((prev) => !prev)}
+                className={`p-2 rounded-lg transition-colors ${
+                  settingsOpen
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                }`}
+                aria-label="Reader settings"
+                title="Reader display & source settings"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="hidden sm:inline-flex p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                title="Fullscreen (F)"
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
-          {/* Center: Chapter Switcher */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={chapter <= 1}
-              onClick={() => handleSelectChapter(chapter - 1)}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium inline-flex items-center gap-1"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Prev Ch</span>
-            </button>
-
-            <select
-              aria-label="Select chapter"
-              value={chapter}
-              onChange={(e) => handleSelectChapter(Number(e.target.value))}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono-nums text-white focus:outline-none focus:border-blue-500"
-            >
-              {Array.from({ length: Math.min(totalChapters, 200) }, (_, i) => i + 1).map((ch) => (
-                <option key={ch} value={ch}>
-                  Ch. {ch}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              disabled={chapter >= totalChapters}
-              onClick={() => handleSelectChapter(chapter + 1)}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium inline-flex items-center gap-1"
-            >
-              <span className="hidden sm:inline">Next Ch</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Right: Reader Actions */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() =>
-                setPrefs((p) => ({ ...p, language: p.language === 'EN' ? 'HI' : 'EN' }))
-              }
-              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
-              title="Switch chapter translation language"
-            >
-              <Globe className="w-3.5 h-3.5 text-blue-400" />
-              <span>{prefs.language === 'HI' ? 'हिन्दी' : 'English'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleBookmark}
-              aria-label="Bookmark current page"
-              className={`p-2 rounded-lg transition-colors ${
-                isCurrentBookmarked
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-              }`}
-              title={isCurrentBookmarked ? 'Remove bookmark' : 'Bookmark page'}
-            >
-              <Bookmark className={`w-4 h-4 ${isCurrentBookmarked ? 'fill-current' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadOfflineChapter}
-              className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
-              title="Download chapter for offline reading"
-              aria-label="Download chapter for offline reading"
-            >
-              <Download className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleMarkRead}
-              disabled={markingRead}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                alreadyMarked
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-blue-600 hover:bg-blue-500 text-white'
-              }`}
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span>{alreadyMarked ? `Ch.${chapter} Read` : `Mark Ch.${chapter} Read`}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSettingsOpen((prev) => !prev)}
-              className={`p-2 rounded-lg transition-colors ${
-                settingsOpen
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-              }`}
-              aria-label="Reader settings"
-              title="Reader display & source settings"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              className="hidden sm:inline-flex p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-              title="Fullscreen (F)"
-            >
-              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
+          {/* Thin reading progress bar */}
+          <div className="h-1 w-full bg-slate-800">
+            <div
+              className="h-full bg-blue-500 transition-all duration-150"
+              style={{ width: `${chapterProgressPct}%` }}
+            />
           </div>
         </div>
-
-        {/* Thin reading progress bar */}
-        <div className="h-1 w-full bg-slate-800">
-          <div
-            className="h-full bg-blue-500 transition-all duration-150"
-            style={{ width: `${chapterProgressPct}%` }}
-          />
-        </div>
-      </div>
+      )}
 
       {/* Status Notice Toast */}
       {statusNotice && (
@@ -1381,7 +1504,7 @@ export const MangaReaderView: React.FC<MangaReaderViewProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800 text-xs text-slate-400">
             <span className="font-mono-nums">
-              Direction: {prefs.direction === 'rtl' ? 'Right-to-Left (Manga)' : 'Left-to-Right'} · Arrow Keys &amp; F for Fullscreen
+              {prefs.direction === 'rtl' ? 'RTL (Manga)' : 'LTR'} · Keys: Arrows/A/D, [/] Chapters, Z Zen, R Flip, ? Help
             </span>
             <div className="flex items-center gap-2">
               {chapter < totalChapters && (
@@ -1397,6 +1520,55 @@ export const MangaReaderView: React.FC<MangaReaderViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Keyboard Shortcuts Reference Overlay */}
+      {shortcutsOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShortcutsOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Manga Reader Keyboard Shortcuts"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700 text-slate-100 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <Keyboard className="w-4 h-4 text-blue-400" />
+                <h3 className="text-sm font-bold font-display">Reader Keyboard Shortcuts</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"
+                aria-label="Close shortcuts"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 grid grid-cols-1 gap-2.5 text-xs">
+              {[
+                ['← / → or A / D', 'Turn page (respects RTL/LTR direction)'],
+                ['Space / J / K', 'Next / Previous page'],
+                ['[ / ]', 'Previous / Next chapter'],
+                ['R', 'Toggle Right-to-Left / Left-to-Right'],
+                ['Z', 'Toggle Zen (distraction-free) mode'],
+                ['F', 'Toggle Fullscreen'],
+                ['?', 'Show or hide this shortcuts guide'],
+              ].map(([keys, desc]) => (
+                <div key={keys} className="flex items-center justify-between gap-4">
+                  <span className="text-slate-300">{desc}</span>
+                  <kbd className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono-nums text-blue-300 shrink-0">
+                    {keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

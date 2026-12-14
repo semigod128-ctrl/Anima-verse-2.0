@@ -31,6 +31,7 @@ import {
 } from '../lib/firestoreService.ts';
 import { fetchQuickSuggestions, getDisplayTitle } from '../lib/anilist.ts';
 import { ASSETS } from '../lib/assets.ts';
+import { useToast } from '../context/ToastContext.tsx';
 
 interface CommunityViewProps {
   user: User | null;
@@ -64,9 +65,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [attachSearch, setAttachSearch] = useState('');
   const [attachResults, setAttachResults] = useState<AnimeMedia[]>([]);
   const [attachedMedia, setAttachedMedia] = useState<AnimeMedia | null>(null);
+  const { notify } = useToast();
   const [posting, setPosting] = useState(false);
   const [formError, setFormError] = useState('');
-  const [toast, setToast] = useState('');
 
   // Comments & Spoilers
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(null);
@@ -115,9 +116,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     return () => window.clearTimeout(t);
   }, [attachSearch]);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(''), 3000);
+  const showToast = (msg: string, tone: 'success' | 'error' | 'info' = 'info') => {
+    notify(msg, tone);
   };
 
   const handleCreatePost = async (e: React.FormEvent) => {
@@ -166,24 +166,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       onSignIn();
       return;
     }
-    const nowLiked = await togglePostLike(
-      user.uid,
-      profile?.username || user.displayName || 'AnimeFan',
-      post,
-    );
-    setLikedIds((prev) => {
-      const next = new Set(prev);
-      if (nowLiked) next.add(post.id);
-      else next.delete(post.id);
-      return next;
-    });
-    setPosts((prev) =>
-      prev.map((p) =>
-        p.id === post.id
-          ? { ...p, likesCount: Math.max(0, p.likesCount + (nowLiked ? 1 : -1)) }
-          : p,
-      ),
-    );
+    try {
+      const nowLiked = await togglePostLike(
+        user.uid,
+        profile?.username || user.displayName || 'AnimeFan',
+        post,
+      );
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        if (nowLiked) next.add(post.id);
+        else next.delete(post.id);
+        return next;
+      });
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? { ...p, likesCount: Math.max(0, p.likesCount + (nowLiked ? 1 : -1)) }
+            : p,
+        ),
+      );
+    } catch (err) {
+      console.error('Failed to update like:', err);
+      showToast('Could not update like right now. Please try again.', 'error');
+    }
   };
 
   const handleToggleComments = async (postId: string) => {
@@ -193,8 +198,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
     setOpenCommentsPostId(postId);
     if (!commentsByPost[postId]) {
-      const list = await fetchPostComments(postId);
-      setCommentsByPost((prev) => ({ ...prev, [postId]: list }));
+      try {
+        const list = await fetchPostComments(postId);
+        setCommentsByPost((prev) => ({ ...prev, [postId]: list }));
+      } catch (err) {
+        console.error('Failed to load comments:', err);
+        showToast('Could not load replies right now.', 'error');
+      }
     }
   };
 
@@ -204,23 +214,28 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       return;
     }
     if (!commentText.trim()) return;
-    const added = await addPostComment(
-      user.uid,
-      profile?.username || user.displayName || 'AnimeFan',
-      profile?.avatarUrl || user.photoURL || '',
-      post,
-      commentText.trim(),
-      commentSpoiler,
-    );
-    setCommentsByPost((prev) => ({
-      ...prev,
-      [post.id]: [...(prev[post.id] || []), added],
-    }));
-    setPosts((prev) =>
-      prev.map((p) => (p.id === post.id ? { ...p, commentsCount: p.commentsCount + 1 } : p)),
-    );
-    setCommentText('');
-    setCommentSpoiler(false);
+    try {
+      const added = await addPostComment(
+        user.uid,
+        profile?.username || user.displayName || 'AnimeFan',
+        profile?.avatarUrl || user.photoURL || '',
+        post,
+        commentText.trim(),
+        commentSpoiler,
+      );
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [post.id]: [...(prev[post.id] || []), added],
+      }));
+      setPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, commentsCount: p.commentsCount + 1 } : p)),
+      );
+      setCommentText('');
+      setCommentSpoiler(false);
+    } catch (err) {
+      console.error('Failed to post reply:', err);
+      showToast('Could not publish your reply. Please try again.', 'error');
+    }
   };
 
   const handleFollow = async (target: PublicProfile) => {
@@ -228,24 +243,29 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       onSignIn();
       return;
     }
-    const nowFollowing = await toggleFollowUser(
-      user.uid,
-      profile?.username || user.displayName || 'AnimeFan',
-      target.uid,
-    );
-    setFollowingIds((prev) => {
-      const next = new Set(prev);
-      if (nowFollowing) next.add(target.uid);
-      else next.delete(target.uid);
-      return next;
-    });
-    setMembers((prev) =>
-      prev.map((m) =>
-        m.uid === target.uid
-          ? { ...m, followersCount: Math.max(0, m.followersCount + (nowFollowing ? 1 : -1)) }
-          : m,
-      ),
-    );
+    try {
+      const nowFollowing = await toggleFollowUser(
+        user.uid,
+        profile?.username || user.displayName || 'AnimeFan',
+        target.uid,
+      );
+      setFollowingIds((prev) => {
+        const next = new Set(prev);
+        if (nowFollowing) next.add(target.uid);
+        else next.delete(target.uid);
+        return next;
+      });
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.uid === target.uid
+            ? { ...m, followersCount: Math.max(0, m.followersCount + (nowFollowing ? 1 : -1)) }
+            : m,
+        ),
+      );
+    } catch (err) {
+      console.error('Failed to toggle follow:', err);
+      showToast('Could not update follow status right now.', 'error');
+    }
   };
 
   const visiblePosts = posts.filter(
@@ -262,12 +282,6 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
           Share recommendations, start spoiler-safe discussions, follow fellow fans, and track live activity.
         </p>
       </div>
-
-      {toast && (
-        <div className="mb-6 p-3 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-xs font-medium">
-          {toast}
-        </div>
-      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Main Feed Column */}
@@ -472,8 +486,14 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await deleteCommunityPost(post.id);
-                              setPosts((prev) => prev.filter((p) => p.id !== post.id));
+                              try {
+                                await deleteCommunityPost(post.id);
+                                setPosts((prev) => prev.filter((p) => p.id !== post.id));
+                                showToast('Post deleted.', 'info');
+                              } catch (err) {
+                                console.error('Failed to delete post:', err);
+                                showToast('Could not delete post right now.', 'error');
+                              }
                             }}
                             title="Delete post"
                             className="p-1.5 text-slate-400 hover:text-rose-500"
@@ -485,8 +505,13 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                           type="button"
                           onClick={async () => {
                             if (!user) return onSignIn();
-                            await submitReport(user.uid, 'POST', post.id, 'Flagged community post');
-                            showToast('Post reported for moderator review.');
+                            try {
+                              await submitReport(user.uid, 'POST', post.id, 'Flagged community post');
+                              showToast('Post reported for moderator review.', 'success');
+                            } catch (err) {
+                              console.error('Failed to submit report:', err);
+                              showToast('Could not submit report right now.', 'error');
+                            }
                           }}
                           title="Report post"
                           className="p-1.5 text-slate-400 hover:text-rose-500"

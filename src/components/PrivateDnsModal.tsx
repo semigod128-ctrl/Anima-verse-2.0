@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { X, Globe, Download, RotateCcw, Check } from 'lucide-react';
+import { Globe, Download, RotateCcw, Check } from 'lucide-react';
+import { ModalFrame } from './ModalFrame.tsx';
 import {
   DNS_PRESETS,
   downloadCnameFile,
@@ -81,32 +82,13 @@ export const PrivateDnsModal: React.FC<PrivateDnsModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+    <ModalFrame
+      title="Private DNS & Custom Domain"
+      icon={<Globe className="w-4 h-4 text-blue-500" />}
+      closeLabel="Close Private DNS modal"
+      onClose={onClose}
     >
-      <div
-        className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <Globe className="w-4 h-4 text-blue-500" />
-            <h3 className="text-base font-bold font-display text-slate-900 dark:text-white">
-              Private DNS &amp; Custom Domain
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Private DNS modal"
-            className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSave} className="p-6 space-y-4">
+      <form onSubmit={handleSave} className="p-6 space-y-4">
           {error && (
             <p className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs">
               {error}
@@ -227,8 +209,7 @@ export const PrivateDnsModal: React.FC<PrivateDnsModalProps> = ({
               </button>
             </div>
           </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </ModalFrame>
   );
 };

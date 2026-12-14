@@ -9,6 +9,7 @@ interface MediaCardProps {
   onSelect: (media: AnimeMedia) => void;
   onRead?: (media: AnimeMedia) => void;
   onQuickTrack?: (media: AnimeMedia) => void;
+  onIncrementProgress?: (entry: WatchlistEntry) => void;
   compact?: boolean;
 }
 
@@ -18,6 +19,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   onSelect,
   onRead,
   onQuickTrack,
+  onIncrementProgress,
   compact = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
@@ -32,6 +34,11 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         ? `${media.episodes} ep`
         : 'Ongoing';
   const score = media.averageScore ? (media.averageScore / 10).toFixed(1) : null;
+  const canQuickIncrement = Boolean(
+    trackedEntry &&
+      onIncrementProgress &&
+      (trackedEntry.totalEpisodes === 0 || trackedEntry.progress < trackedEntry.totalEpisodes),
+  );
 
   return (
     <article className="group flex flex-col min-w-0">
@@ -73,7 +80,14 @@ export const MediaCard: React.FC<MediaCardProps> = ({
           </div>
         )}
 
-        <div className="absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150">
+        {trackedEntry && (
+          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-emerald-600/90 backdrop-blur-sm text-white text-[11px] font-mono-nums font-semibold">
+            {trackedEntry.mediaType === 'MANGA' ? 'Ch.' : 'Ep.'} {trackedEntry.progress}
+            {trackedEntry.totalEpisodes > 0 ? `/${trackedEntry.totalEpisodes}` : ''}
+          </div>
+        )}
+
+        <div className="absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150">
           {media.type === 'MANGA' && onRead ? (
             <button
               type="button"
@@ -82,10 +96,23 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                 onRead(media);
               }}
               aria-label={`Read ${title}`}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium whitespace-nowrap transition-colors"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium whitespace-nowrap transition-colors"
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span>Read</span>
+            </button>
+          ) : canQuickIncrement && trackedEntry && onIncrementProgress ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onIncrementProgress(trackedEntry);
+              }}
+              aria-label={`Increment progress for ${title}`}
+              title="Log +1 episode"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-mono-nums font-semibold whitespace-nowrap transition-colors"
+            >
+              <span>+1 {trackedEntry.mediaType === 'MANGA' ? 'Ch' : 'Ep'}</span>
             </button>
           ) : (
             <span />

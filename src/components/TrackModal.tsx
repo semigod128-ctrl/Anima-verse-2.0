@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import type { AnimeMedia, CustomCollection, WatchlistEntry, WatchStatus } from '../types/index.ts';
 import { getDisplayTitle } from '../lib/anilist.ts';
+import { ModalFrame } from './ModalFrame.tsx';
 
 interface TrackModalProps {
   media: AnimeMedia;
@@ -77,34 +78,13 @@ export const TrackModal: React.FC<TrackModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+    <ModalFrame
+      title={existingEntry ? 'Edit List Entry' : 'Add to List'}
+      subtitle={getDisplayTitle(media.title)}
+      closeLabel="Close list modal"
+      onClose={onClose}
     >
-      <div
-        className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="min-w-0 pr-3">
-            <h3 className="text-base font-bold font-display text-slate-900 dark:text-white truncate">
-              {existingEntry ? 'Edit List Entry' : 'Add to List'}
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {getDisplayTitle(media.title)}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
-            className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+      <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {error && (
             <p className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs">
               {error}
@@ -245,8 +225,7 @@ export const TrackModal: React.FC<TrackModalProps> = ({
               </button>
             </div>
           </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </ModalFrame>
   );
 };

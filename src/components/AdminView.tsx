@@ -42,6 +42,7 @@ import {
   toggleUserBanAdmin,
 } from '../lib/firestoreService.ts';
 import { ANIME_GENRES } from '../lib/anilist.ts';
+import { useToast } from '../context/ToastContext.tsx';
 
 interface AdminViewProps {
   user: User | null;
@@ -58,8 +59,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [customMedia, setCustomMedia] = useState<CustomMediaItem[]>([]);
+  const { notify: pushToast } = useToast();
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState('');
 
   // Custom Media Form
   const [mediaType, setMediaType] = useState<MediaType>('ANIME');
@@ -100,9 +101,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
     loadAll();
   }, [loadAll]);
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(''), 3000);
+  const notify = (msg: string, tone: 'success' | 'error' | 'info' = 'success') => {
+    pushToast(msg, tone);
   };
 
   if (!user || !isAdmin) {
@@ -130,29 +130,34 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
   const handleAddMedia = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !synopsis.trim()) return;
-    const created = await createCustomMediaAdmin(user.uid, {
-      mediaType,
-      title: title.trim(),
-      nativeTitle: nativeTitle.trim(),
-      synopsis: synopsis.trim(),
-      coverImage: coverImage.trim(),
-      bannerImage: coverImage.trim(),
-      genres: [selectedGenre],
-      episodes,
-      releaseYear,
-      status: 'RELEASING',
-      format: mediaType === 'MANGA' ? 'MANGA' : 'TV',
-      averageScore,
-      studio: studio.trim() || 'Independent Studio',
-    });
-    setCustomMedia((prev) => [created, ...prev]);
-    setTitle('');
-    setNativeTitle('');
-    setSynopsis('');
-    setStudio('');
-    setCoverImage('');
-    onCatalogChanged();
-    notify(`Added "${created.title}" to the catalog.`);
+    try {
+      const created = await createCustomMediaAdmin(user.uid, {
+        mediaType,
+        title: title.trim(),
+        nativeTitle: nativeTitle.trim(),
+        synopsis: synopsis.trim(),
+        coverImage: coverImage.trim(),
+        bannerImage: coverImage.trim(),
+        genres: [selectedGenre],
+        episodes,
+        releaseYear,
+        status: 'RELEASING',
+        format: mediaType === 'MANGA' ? 'MANGA' : 'TV',
+        averageScore,
+        studio: studio.trim() || 'Independent Studio',
+      });
+      setCustomMedia((prev) => [created, ...prev]);
+      setTitle('');
+      setNativeTitle('');
+      setSynopsis('');
+      setStudio('');
+      setCoverImage('');
+      onCatalogChanged();
+      notify(`Added "${created.title}" to the catalog.`);
+    } catch (err) {
+      console.error('Failed to add custom media:', err);
+      notify('Could not publish custom title. Please check inputs and try again.', 'error');
+    }
   };
 
   return (
@@ -175,12 +180,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
           Refresh Data
         </button>
       </div>
-
-      {toast && (
-        <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-xs font-medium">
-          {toast}
-        </div>
-      )}
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -275,13 +274,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
                           <button
                             type="button"
                             onClick={async () => {
-                              await toggleUserBanAdmin(u.uid, !u.isBanned);
-                              setUsers((prev) =>
-                                prev.map((x) =>
-                                  x.uid === u.uid ? { ...x, isBanned: !u.isBanned } : x,
-                                ),
-                              );
-                              notify(`${u.username} ${u.isBanned ? 'restored' : 'suspended'}.`);
+                              try {
+                                await toggleUserBanAdmin(u.uid, !u.isBanned);
+                                setUsers((prev) =>
+                                  prev.map((x) =>
+                                    x.uid === u.uid ? { ...x, isBanned: !u.isBanned } : x,
+                                  ),
+                                );
+                                notify(`${u.username} ${u.isBanned ? 'restored' : 'suspended'}.`);
+                              } catch (err) {
+                                console.error('Failed to update user status:', err);
+                                notify('Could not update user status right now.', 'error');
+                              }
                             }}
                             className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1"
                           >
@@ -423,10 +427,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
                       <button
                         type="button"
                         onClick={async () => {
-                          await deleteCustomMediaAdmin(cm.id);
-                          setCustomMedia((prev) => prev.filter((x) => x.id !== cm.id));
-                          onCatalogChanged();
-                          notify('Entry removed.');
+                          try {
+                            await deleteCustomMediaAdmin(cm.id);
+                            setCustomMedia((prev) => prev.filter((x) => x.id !== cm.id));
+                            onCatalogChanged();
+                            notify('Entry removed.');
+                          } catch (err) {
+                            console.error('Failed to delete custom media:', err);
+                            notify('Could not remove catalog entry.', 'error');
+                          }
                         }}
                         className="p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg"
                       >
@@ -458,9 +467,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
                         type="button"
                         onClick={async () => {
                           const next = p.status === 'PUBLISHED' ? 'REMOVED' : 'PUBLISHED';
-                          await moderateCommunityPost(p.id, next);
-                          setPosts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status: next } : x)));
-                          notify(`Post marked ${next}.`);
+                          try {
+                            await moderateCommunityPost(p.id, next);
+                            setPosts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status: next } : x)));
+                            notify(`Post marked ${next}.`);
+                          } catch (err) {
+                            console.error('Failed to moderate post:', err);
+                            notify('Could not moderate post right now.', 'error');
+                          }
                         }}
                         className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs"
                       >
@@ -489,11 +503,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
                       type="button"
                       onClick={async () => {
                         const next = rev.status === 'PUBLISHED' ? 'REMOVED' : 'PUBLISHED';
-                        await moderateReview(rev.id, next);
-                        setReviews((prev) =>
-                          prev.map((x) => (x.id === rev.id ? { ...x, status: next } : x)),
-                        );
-                        notify(`Review marked ${next}.`);
+                        try {
+                          await moderateReview(rev.id, next);
+                          setReviews((prev) =>
+                            prev.map((x) => (x.id === rev.id ? { ...x, status: next } : x)),
+                          );
+                          notify(`Review marked ${next}.`);
+                        } catch (err) {
+                          console.error('Failed to moderate review:', err);
+                          notify('Could not moderate review right now.', 'error');
+                        }
                       }}
                       className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs"
                     >
@@ -526,11 +545,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
                         <button
                           type="button"
                           onClick={async () => {
-                            await resolveReportAdmin(rep.id, 'RESOLVED');
-                            setReports((prev) =>
-                              prev.map((r) => (r.id === rep.id ? { ...r, status: 'RESOLVED' } : r)),
-                            );
-                            notify('Report resolved.');
+                            try {
+                              await resolveReportAdmin(rep.id, 'RESOLVED');
+                              setReports((prev) =>
+                                prev.map((r) => (r.id === rep.id ? { ...r, status: 'RESOLVED' } : r)),
+                              );
+                              notify('Report resolved.');
+                            } catch (err) {
+                              console.error('Failed to resolve report:', err);
+                              notify('Could not resolve report right now.', 'error');
+                            }
                           }}
                           className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium flex items-center gap-1"
                         >
@@ -540,11 +564,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ user, isAdmin, onCatalogCh
                         <button
                           type="button"
                           onClick={async () => {
-                            await resolveReportAdmin(rep.id, 'DISMISSED');
-                            setReports((prev) =>
-                              prev.map((r) => (r.id === rep.id ? { ...r, status: 'DISMISSED' } : r)),
-                            );
-                            notify('Report dismissed.');
+                            try {
+                              await resolveReportAdmin(rep.id, 'DISMISSED');
+                              setReports((prev) =>
+                                prev.map((r) => (r.id === rep.id ? { ...r, status: 'DISMISSED' } : r)),
+                              );
+                              notify('Report dismissed.');
+                            } catch (err) {
+                              console.error('Failed to dismiss report:', err);
+                              notify('Could not dismiss report right now.', 'error');
+                            }
                           }}
                           className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs"
                         >

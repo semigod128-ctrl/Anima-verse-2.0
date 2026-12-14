@@ -14,11 +14,13 @@ interface HomeViewProps {
   scheduleLoading: boolean;
   scheduleLastUpdated: Date | null;
   recommendations: AnimeMedia[];
+  watchlist: WatchlistEntry[];
   watchlistMap: Map<string, WatchlistEntry>;
   onRefreshSchedule: () => void;
   onSelectMedia: (media: AnimeMedia) => void;
   onReadMedia: (media: AnimeMedia) => void;
   onQuickTrack: (media: AnimeMedia) => void;
+  onIncrementProgress: (entry: WatchlistEntry) => void;
   onNavigate: (view: AppView) => void;
   onSearchSubmit: (query: string) => void;
 }
@@ -31,6 +33,7 @@ interface SectionRowProps {
   onSelectMedia: (media: AnimeMedia) => void;
   onReadMedia: (media: AnimeMedia) => void;
   onQuickTrack: (media: AnimeMedia) => void;
+  onIncrementProgress: (entry: WatchlistEntry) => void;
   onViewAll?: () => void;
   viewAllLabel?: string;
 }
@@ -43,6 +46,7 @@ const SectionRow: React.FC<SectionRowProps> = ({
   onSelectMedia,
   onReadMedia,
   onQuickTrack,
+  onIncrementProgress,
   onViewAll,
   viewAllLabel = 'Browse all',
 }) => {
@@ -80,6 +84,7 @@ const SectionRow: React.FC<SectionRowProps> = ({
             onSelect={onSelectMedia}
             onRead={onReadMedia}
             onQuickTrack={onQuickTrack}
+            onIncrementProgress={onIncrementProgress}
           />
         ))}
       </div>
@@ -94,14 +99,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
   scheduleLoading,
   scheduleLastUpdated,
   recommendations,
+  watchlist,
   watchlistMap,
   onRefreshSchedule,
   onSelectMedia,
   onReadMedia,
   onQuickTrack,
+  onIncrementProgress,
   onNavigate,
   onSearchSubmit,
 }) => {
+  const activeQueue = watchlist
+    .filter((item) => item.status === 'WATCHING' || item.status === 'REWATCHING')
+    .slice(0, 4);
   const [heroSearch, setHeroSearch] = useState('');
   const [heroSuggestions, setHeroSuggestions] = useState<AnimeMedia[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -288,6 +298,113 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
+        {/* Context-Aware Continue Watching & Reading Shelf (1-Tap Progress Logging) */}
+        {activeQueue.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-white tracking-tight">
+                  Continue Watching &amp; Reading
+                </h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  One-tap progress updates from your active queue
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('tracker')}
+                className="text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <span>Open Tracker</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {activeQueue.map((entry) => {
+                const pct =
+                  entry.totalEpisodes > 0
+                    ? Math.min(100, Math.round((entry.progress / entry.totalEpisodes) * 100))
+                    : 0;
+                const entryMedia: AnimeMedia = {
+                  id: entry.mediaId,
+                  type: entry.mediaType,
+                  title: { romaji: entry.title, english: entry.title, native: null },
+                  coverImage: { large: entry.coverImage, color: null },
+                  genres: entry.genres,
+                  averageScore: entry.score ? entry.score * 10 : null,
+                  episodes: entry.mediaType === 'ANIME' ? entry.totalEpisodes : null,
+                  chapters: entry.mediaType === 'MANGA' ? entry.totalEpisodes : null,
+                  seasonYear: entry.releaseYear,
+                  duration: entry.durationMins,
+                  status: 'RELEASING',
+                  format: entry.mediaType === 'MANGA' ? 'MANGA' : 'TV',
+                };
+                return (
+                  <div
+                    key={entry.id}
+                    className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center gap-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectMedia(entryMedia)}
+                      className="shrink-0 w-12 h-16 rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-800"
+                    >
+                      <img
+                        src={entry.coverImage}
+                        alt={entry.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onSelectMedia(entryMedia)}
+                        className="text-left block w-full text-sm font-semibold text-slate-900 dark:text-white hover:text-blue-500 truncate"
+                      >
+                        {entry.title}
+                      </button>
+                      <div className="flex items-center justify-between text-xs font-mono-nums text-slate-500 dark:text-slate-400">
+                        <span>
+                          {entry.mediaType === 'MANGA' ? 'Ch.' : 'Ep.'} {entry.progress}
+                          {entry.totalEpisodes > 0 ? ` / ${entry.totalEpisodes}` : ''}
+                        </span>
+                        {entry.totalEpisodes > 0 && <span>{pct}%</span>}
+                      </div>
+                      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-blue-500 rounded-full transition-all"
+                          style={{ width: `${entry.totalEpisodes > 0 ? pct : 35}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => onIncrementProgress(entry)}
+                          className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-mono-nums font-semibold transition-colors"
+                        >
+                          +1 {entry.mediaType === 'MANGA' ? 'Ch' : 'Ep'}
+                        </button>
+                        {entry.mediaType === 'MANGA' && (
+                          <button
+                            type="button"
+                            onClick={() => onReadMedia(entryMedia)}
+                            className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                          >
+                            <BookOpen className="w-3 h-3" />
+                            <span>Read</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Daily Updated Anime Feed with Live Timings */}
         <DailyAnimeFeed
           schedule={dailySchedule}
@@ -330,6 +447,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onSelect={onSelectMedia}
                   onRead={onReadMedia}
                   onQuickTrack={onQuickTrack}
+                  onIncrementProgress={onIncrementProgress}
                 />
               ))}
             </div>
@@ -346,6 +464,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onSelectMedia={onSelectMedia}
               onReadMedia={onReadMedia}
               onQuickTrack={onQuickTrack}
+              onIncrementProgress={onIncrementProgress}
               onViewAll={() => onNavigate('discover')}
             />
 
@@ -357,6 +476,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onSelectMedia={onSelectMedia}
               onReadMedia={onReadMedia}
               onQuickTrack={onQuickTrack}
+              onIncrementProgress={onIncrementProgress}
               onViewAll={() => onNavigate('schedule')}
               viewAllLabel="View live schedule"
             />
@@ -369,6 +489,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onSelectMedia={onSelectMedia}
               onReadMedia={onReadMedia}
               onQuickTrack={onQuickTrack}
+              onIncrementProgress={onIncrementProgress}
               onViewAll={() => onNavigate('discover')}
             />
 
@@ -380,6 +501,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onSelectMedia={onSelectMedia}
               onReadMedia={onReadMedia}
               onQuickTrack={onQuickTrack}
+              onIncrementProgress={onIncrementProgress}
               onViewAll={() => onNavigate('discover')}
             />
 
@@ -391,6 +513,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onSelectMedia={onSelectMedia}
               onReadMedia={onReadMedia}
               onQuickTrack={onQuickTrack}
+              onIncrementProgress={onIncrementProgress}
               onViewAll={() => onNavigate('discover')}
             />
 
@@ -408,7 +531,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     Read Popular &amp; Recently Updated Manga
                   </h2>
                   <p className="text-sm text-slate-300">
-                    Read in vertical webtoon, single-page, or right-to-left spread modes with bookmarks, offline downloads, and chapter tracking.
+                    Read in vertical webtoon, single-page, or right-to-left spread modes with Zen focus mode, keyboard shortcuts, bookmarks, offline downloads, and page sync.
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     {featuredManga && (
@@ -440,6 +563,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onSelectMedia={onSelectMedia}
               onReadMedia={onReadMedia}
               onQuickTrack={onQuickTrack}
+              onIncrementProgress={onIncrementProgress}
               onViewAll={() => onNavigate('manga')}
               viewAllLabel="Explore manga"
             />
@@ -451,6 +575,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onSelectMedia={onSelectMedia}
               onReadMedia={onReadMedia}
               onQuickTrack={onQuickTrack}
+              onIncrementProgress={onIncrementProgress}
               onViewAll={() => onNavigate('manga')}
               viewAllLabel="Explore manga"
             />
