@@ -1,0 +1,626 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'semigod128@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidNumberList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is number);
+    }
+
+    // Entity Validation Blueprints
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'username', 'bio', 'avatarUrl', 'bannerUrl',
+        'favoriteIds', 'followersCount', 'followingCount', 'isBanned', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'username', 'bio', 'avatarUrl', 'bannerUrl',
+        'favoriteIds', 'followersCount', 'followingCount', 'isBanned', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) && data.uid == userId &&
+      isValidString(data.username, 2, 40) &&
+      isValidString(data.bio, 0, 400) &&
+      isValidString(data.avatarUrl, 0, 500) &&
+      isValidString(data.bannerUrl, 0, 500) &&
+      isValidNumberList(data.favoriteIds, 12) &&
+      data.followersCount is number && data.followersCount >= 0 &&
+      data.followingCount is number && data.followingCount >= 0 &&
+      data.isBanned is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateUser(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'email', 'themePreference', 'preferredAudio',
+        'emailNotifications', 'spoilerBlur', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'themePreference', 'preferredAudio',
+        'emailNotifications', 'spoilerBlur', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) && data.uid == userId &&
+      isValidString(data.email, 0, 200) &&
+      data.themePreference in ['dark', 'light'] &&
+      data.preferredAudio in ['EN_SUB', 'HI_SUB', 'EN_DUB', 'HI_DUB'] &&
+      data.emailNotifications is bool &&
+      data.spoilerBlur is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWatchlistEntry(data) {
+      return data.keys().hasAll([
+        'uid', 'mediaId', 'mediaType', 'title', 'coverImage', 'status',
+        'progress', 'totalEpisodes', 'score', 'notes', 'genres', 'studio',
+        'releaseYear', 'durationMins', 'customCollection', 'isPublic', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'mediaId', 'mediaType', 'title', 'coverImage', 'status',
+        'progress', 'totalEpisodes', 'score', 'notes', 'genres', 'studio',
+        'releaseYear', 'durationMins', 'customCollection', 'isPublic', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.mediaId is number && data.mediaId >= 1 &&
+      data.mediaType in ['ANIME', 'MANGA'] &&
+      isValidString(data.title, 1, 200) &&
+      isValidString(data.coverImage, 0, 500) &&
+      data.status in ['WATCHING', 'COMPLETED', 'PLANNING', 'ON_HOLD', 'DROPPED', 'REWATCHING'] &&
+      data.progress is number && data.progress >= 0 && data.progress <= 5000 &&
+      data.totalEpisodes is number && data.totalEpisodes >= 0 && data.totalEpisodes <= 5000 &&
+      data.score is number && data.score >= 0 && data.score <= 10 &&
+      isValidString(data.notes, 0, 1000) &&
+      isValidStringList(data.genres, 10) &&
+      isValidString(data.studio, 0, 120) &&
+      data.releaseYear is number && data.releaseYear >= 1900 && data.releaseYear <= 2100 &&
+      data.durationMins is number && data.durationMins >= 0 && data.durationMins <= 500 &&
+      isValidString(data.customCollection, 0, 80) &&
+      data.isPublic is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCustomCollection(data) {
+      return data.keys().hasAll([
+        'uid', 'name', 'description', 'mediaIds', 'isPublic', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'name', 'description', 'mediaIds', 'isPublic', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      isValidString(data.name, 1, 80) &&
+      isValidString(data.description, 0, 300) &&
+      isValidNumberList(data.mediaIds, 50) &&
+      data.isPublic is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+        'uid', 'authorName', 'authorAvatar', 'mediaId', 'mediaType', 'mediaTitle',
+        'mediaCover', 'rating', 'headline', 'body', 'hasSpoilers', 'likesCount',
+        'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'authorName', 'authorAvatar', 'mediaId', 'mediaType', 'mediaTitle',
+        'mediaCover', 'rating', 'headline', 'body', 'hasSpoilers', 'likesCount',
+        'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      isValidString(data.authorName, 1, 60) &&
+      isValidString(data.authorAvatar, 0, 500) &&
+      data.mediaId is number && data.mediaId >= 1 &&
+      data.mediaType in ['ANIME', 'MANGA'] &&
+      isValidString(data.mediaTitle, 1, 200) &&
+      isValidString(data.mediaCover, 0, 500) &&
+      data.rating is number && data.rating >= 1 && data.rating <= 10 &&
+      isValidString(data.headline, 3, 140) &&
+      isValidString(data.body, 10, 3000) &&
+      data.hasSpoilers is bool &&
+      data.likesCount is number && data.likesCount >= 0 &&
+      data.status in ['PUBLISHED', 'FLAGGED', 'REMOVED'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+        'uid', 'authorName', 'authorAvatar', 'category', 'title', 'content',
+        'mediaId', 'mediaTitle', 'mediaCover', 'hasSpoilers', 'likesCount',
+        'commentsCount', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'authorName', 'authorAvatar', 'category', 'title', 'content',
+        'mediaId', 'mediaTitle', 'mediaCover', 'hasSpoilers', 'likesCount',
+        'commentsCount', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      isValidString(data.authorName, 1, 60) &&
+      isValidString(data.authorAvatar, 0, 500) &&
+      data.category in ['ACTIVITY', 'DISCUSSION', 'RECOMMENDATION'] &&
+      isValidString(data.title, 0, 160) &&
+      isValidString(data.content, 2, 2000) &&
+      data.mediaId is number && data.mediaId >= 0 &&
+      isValidString(data.mediaTitle, 0, 200) &&
+      isValidString(data.mediaCover, 0, 500) &&
+      data.hasSpoilers is bool &&
+      data.likesCount is number && data.likesCount >= 0 &&
+      data.commentsCount is number && data.commentsCount >= 0 &&
+      data.status in ['PUBLISHED', 'FLAGGED', 'REMOVED'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data, postId) {
+      return data.keys().hasAll([
+        'uid', 'postId', 'authorName', 'authorAvatar', 'content', 'hasSpoilers', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'postId', 'authorName', 'authorAvatar', 'content', 'hasSpoilers', 'createdAt'
+      ]) &&
+      isValidId(data.uid) &&
+      isValidId(data.postId) && data.postId == postId &&
+      isValidString(data.authorName, 1, 60) &&
+      isValidString(data.authorAvatar, 0, 500) &&
+      isValidString(data.content, 1, 1000) &&
+      data.hasSpoilers is bool &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidPostLike(data) {
+      return data.keys().hasAll(['uid', 'postId', 'createdAt']) &&
+      data.keys().hasOnly(['uid', 'postId', 'createdAt']) &&
+      isValidId(data.uid) &&
+      isValidId(data.postId) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidFollow(data) {
+      return data.keys().hasAll(['followerUid', 'targetUid', 'createdAt']) &&
+      data.keys().hasOnly(['followerUid', 'targetUid', 'createdAt']) &&
+      isValidId(data.followerUid) &&
+      isValidId(data.targetUid) &&
+      data.followerUid != data.targetUid &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'recipientUid', 'actorUid', 'actorName', 'type', 'message', 'read', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'recipientUid', 'actorUid', 'actorName', 'type', 'message', 'read', 'createdAt'
+      ]) &&
+      isValidId(data.recipientUid) &&
+      isValidId(data.actorUid) &&
+      isValidString(data.actorName, 1, 60) &&
+      data.type in ['FOLLOW', 'LIKE', 'COMMENT', 'SYSTEM'] &&
+      isValidString(data.message, 1, 300) &&
+      data.read is bool &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+        'reporterUid', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'reporterUid', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.reporterUid) &&
+      data.targetType in ['POST', 'REVIEW', 'USER'] &&
+      isValidId(data.targetId) &&
+      isValidString(data.reason, 3, 500) &&
+      data.status in ['OPEN', 'RESOLVED', 'DISMISSED'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCustomMedia(data) {
+      return data.keys().hasAll([
+        'mediaId', 'mediaType', 'title', 'nativeTitle', 'synopsis', 'coverImage',
+        'bannerImage', 'genres', 'episodes', 'releaseYear', 'status', 'format',
+        'averageScore', 'studio', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'mediaId', 'mediaType', 'title', 'nativeTitle', 'synopsis', 'coverImage',
+        'bannerImage', 'genres', 'episodes', 'releaseYear', 'status', 'format',
+        'averageScore', 'studio', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.mediaId is number && data.mediaId >= 900000 &&
+      data.mediaType in ['ANIME', 'MANGA'] &&
+      isValidString(data.title, 1, 200) &&
+      isValidString(data.nativeTitle, 0, 200) &&
+      isValidString(data.synopsis, 1, 2000) &&
+      isValidString(data.coverImage, 0, 500) &&
+      isValidString(data.bannerImage, 0, 500) &&
+      isValidStringList(data.genres, 10) &&
+      data.episodes is number && data.episodes >= 0 && data.episodes <= 5000 &&
+      data.releaseYear is number && data.releaseYear >= 1900 && data.releaseYear <= 2100 &&
+      data.status in ['RELEASING', 'FINISHED', 'NOT_YET_RELEASED', 'HIATUS'] &&
+      data.format in ['TV', 'MOVIE', 'OVA', 'ONA', 'MANGA', 'NOVEL'] &&
+      data.averageScore is number && data.averageScore >= 0 && data.averageScore <= 100 &&
+      isValidString(data.studio, 0, 120) &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 1. Public Profiles (No PII)
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.isBanned == false || isAdmin();
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPublicProfile(incoming(), userId) &&
+        incoming().isBanned == false &&
+        incoming().followersCount == 0 &&
+        incoming().followingCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidPublicProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Admin Moderation
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['isBanned', 'updatedAt'])) ||
+          // Action: Owner Profile Edit
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'bio', 'avatarUrl', 'bannerUrl', 'favoriteIds', 'updatedAt'])) ||
+          // Action: Follower Count Atomic Update
+          (incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt']) &&
+            (incoming().followersCount == existing().followersCount + 1 || incoming().followersCount == existing().followersCount - 1)) ||
+          // Action: Following Count Atomic Update
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['followingCount', 'updatedAt']) &&
+            (incoming().followingCount == existing().followingCount + 1 || incoming().followingCount == existing().followingCount - 1))
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 2. Private User Settings & PII (Strictly Isolated)
+    match /privateUsers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPrivateUser(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPrivateUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'themePreference', 'preferredAudio', 'emailNotifications', 'spoilerBlur', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 3. Personal Anime & Manga Tracker
+    match /watchlist/{entryId} {
+      allow get: if isValidId(entryId) && (
+        resource.data.isPublic == true ||
+        (isVerified() && resource.data.uid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.isPublic == true ||
+        (isVerified() && resource.data.uid == request.auth.uid) ||
+        isAdmin();
+      allow create: if isVerified() &&
+        isValidId(entryId) &&
+        isValidWatchlistEntry(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(entryId) &&
+        isValidWatchlistEntry(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().mediaId == existing().mediaId &&
+        incoming().mediaType == existing().mediaType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'progress', 'totalEpisodes', 'score', 'notes', 'customCollection', 'isPublic', 'updatedAt'
+            ]))
+        );
+      allow delete: if isValidId(entryId) && (
+        (isVerified() && existing().uid == request.auth.uid) || isAdmin()
+      );
+    }
+
+    // 4. Custom User Collections
+    match /customCollections/{collectionId} {
+      allow get: if isValidId(collectionId) && (
+        resource.data.isPublic == true ||
+        (isVerified() && resource.data.uid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.isPublic == true ||
+        (isVerified() && resource.data.uid == request.auth.uid) ||
+        isAdmin();
+      allow create: if isVerified() &&
+        isValidId(collectionId) &&
+        isValidCustomCollection(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(collectionId) &&
+        isValidCustomCollection(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'mediaIds', 'isPublic', 'updatedAt']))
+        );
+      allow delete: if isValidId(collectionId) && (
+        (isVerified() && existing().uid == request.auth.uid) || isAdmin()
+      );
+    }
+
+    // 5. Community Reviews
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (
+        resource.data.status == 'PUBLISHED' ||
+        (isVerified() && resource.data.uid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.status == 'PUBLISHED' || isAdmin();
+      allow create: if isVerified() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'PUBLISHED' &&
+        incoming().likesCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().uid == request.auth.uid && existing().status != 'REMOVED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'headline', 'body', 'hasSpoilers', 'updatedAt']))
+        );
+      allow delete: if isValidId(reviewId) && (
+        (isVerified() && existing().uid == request.auth.uid) || isAdmin()
+      );
+    }
+
+    // 6. Community Feed Posts & Comments (Master Gate on Comments)
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && (
+        resource.data.status == 'PUBLISHED' ||
+        (isVerified() && resource.data.uid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.status == 'PUBLISHED' || isAdmin();
+      allow create: if isVerified() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'PUBLISHED' &&
+        incoming().likesCount == 0 &&
+        incoming().commentsCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Admin moderation
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Action: Owner edit
+          (existing().uid == request.auth.uid && existing().status != 'REMOVED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'hasSpoilers', 'updatedAt'])) ||
+          // Action: Atomic Like Increment/Decrement
+          (existing().status == 'PUBLISHED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+            (incoming().likesCount == existing().likesCount + 1 || incoming().likesCount == existing().likesCount - 1)) ||
+          // Action: Atomic Comment Count Increment
+          (existing().status == 'PUBLISHED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) &&
+            incoming().commentsCount == existing().commentsCount + 1)
+        );
+      allow delete: if isValidId(postId) && (
+        (isVerified() && existing().uid == request.auth.uid) || isAdmin()
+      );
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) &&
+          exists(/databases/$(database)/documents/posts/$(postId));
+        allow list: if isValidId(postId) &&
+          resource.data.postId == postId &&
+          exists(/databases/$(database)/documents/posts/$(postId));
+        allow create: if isVerified() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          isValidComment(incoming(), postId) &&
+          incoming().uid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/posts/$(postId));
+        allow delete: if isValidId(postId) && isValidId(commentId) && (
+          (isVerified() && existing().uid == request.auth.uid) || isAdmin()
+        );
+      }
+    }
+
+    // 7. Post Likes (Atomicity Guarantee with Parent Post)
+    match /postLikes/{likeId} {
+      allow get: if isValidId(likeId) && isVerified() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(likeId) &&
+        isValidPostLike(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        likeId == incoming().postId + '_' + request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/posts/$(incoming().postId)) &&
+        getAfter(/databases/$(database)/documents/posts/$(incoming().postId)).data.likesCount >= 1;
+      allow delete: if isVerified() &&
+        isValidId(likeId) &&
+        existing().uid == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/posts/$(existing().postId));
+    }
+
+    // 8. Follow Graph (Atomicity Guarantee)
+    match /follows/{followId} {
+      allow get: if isValidId(followId) && isVerified() && (
+        resource.data.followerUid == request.auth.uid ||
+        resource.data.targetUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerified() && (
+        resource.data.followerUid == request.auth.uid ||
+        resource.data.targetUid == request.auth.uid
+      );
+      allow create: if isVerified() &&
+        isValidId(followId) &&
+        isValidFollow(incoming()) &&
+        incoming().followerUid == request.auth.uid &&
+        followId == request.auth.uid + '_' + incoming().targetUid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/publicProfiles/$(incoming().targetUid)) &&
+        existsAfter(/databases/$(database)/documents/publicProfiles/$(incoming().targetUid));
+      allow delete: if isVerified() &&
+        isValidId(followId) &&
+        existing().followerUid == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/publicProfiles/$(existing().targetUid));
+    }
+
+    // 9. Notifications
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isVerified() && (
+        resource.data.recipientUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && resource.data.recipientUid == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().read == false &&
+        incoming().createdAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        existing().recipientUid == request.auth.uid &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().actorUid == existing().actorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId) && isVerified() && (
+        existing().recipientUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // 10. Moderation Reports (Terminal State Locked for Non-Admins)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        isAdmin() || (isVerified() && resource.data.reporterUid == request.auth.uid)
+      );
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 11. Admin Custom Anime & Manga Catalog
+    match /customMedia/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if resource.data.mediaId >= 900000;
+      allow create: if isAdmin() &&
+        isValidId(mediaId) &&
+        isValidCustomMedia(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(mediaId) &&
+        isValidCustomMedia(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'nativeTitle', 'synopsis', 'coverImage', 'bannerImage',
+          'genres', 'episodes', 'releaseYear', 'status', 'format', 'averageScore', 'studio', 'updatedAt'
+        ]);
+      allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
+    // 12. Admin Role Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}
